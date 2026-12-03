@@ -12,6 +12,7 @@ import {
   type RetrievedChunk,
 } from "@/lib/rag/answer";
 import {
+  GeminiBusyError,
   classifyWithGemini,
   converseWithGemini,
   generateWithGemini,
@@ -36,6 +37,8 @@ export type ChatRouteDependencies = {
 export type ChatPostHandler = (request: Request) => Promise<Response>;
 
 const invalidRequest = (): Response => Response.json({ error: "Invalid question." }, { status: 400 });
+
+const BUSY_MESSAGE = "I’m getting a lot of questions right now. Please wait a minute and try again.";
 
 export const createPostHandler = ({
   retrieve,
@@ -106,6 +109,9 @@ export const createPostHandler = ({
     } catch (error: unknown) {
       await recordUsage({ latencyMs: Date.now() - startedAt, status: "error", grounded: null });
       console.error("Grounded answer request failed.", error);
+      if (error instanceof GeminiBusyError) {
+        return Response.json({ error: BUSY_MESSAGE }, { status: 503 });
+      }
       return Response.json({ error: "Unable to answer your question right now." }, { status: 500 });
     }
   };
