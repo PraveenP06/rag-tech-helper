@@ -15,17 +15,20 @@ import {
   classifyWithGemini,
   converseWithGemini,
   generateWithGemini,
+  translateWithGemini,
 } from "@/lib/rag/gemini-generator";
 import { classifyIntent as classifyQuestionIntent, type Intent } from "@/lib/rag/intent";
+import { isLanguageCode, LANGUAGE_CODES, type LanguageCode } from "@/lib/rag/languages";
 import { retrieveFromPinecone } from "@/lib/rag/pinecone-retriever";
 
-const questionSchema = z.object({ question: z.string().min(1).max(500) });
+const questionSchema = z.object({ question: z.string().min(1).max(500), language: z.enum(LANGUAGE_CODES).default("en") });
 
 export type ChatRouteDependencies = {
   readonly retrieve: (question: string) => Promise<readonly RetrievedChunk[]>;
   readonly generate: (prompt: GeneratedAnswer) => Promise<string>;
   readonly converse?: (message: string) => Promise<string | undefined>;
   readonly classifyIntent?: (question: string) => Promise<Intent>;
+  readonly translate?: (text: string, language: LanguageCode) => Promise<string>;
   readonly minScore: number;
   readonly logUsage?: UsageLogger;
 };
@@ -39,6 +42,7 @@ export const createPostHandler = ({
   generate,
   converse,
   classifyIntent,
+  translate,
   minScore,
   logUsage,
 }: ChatRouteDependencies): ChatPostHandler =>
@@ -80,12 +84,25 @@ export const createPostHandler = ({
         classifyIntent,
         minScore,
       });
+      let responseResult = result;
+      if (parsedBody.data.language !== "en" && translate && isLanguageCode(parsedBody.data.language)) {
+        try {
+          const translated = await translate(result.answer, parsedBody.data.language);
+          if (!translated) throw new Error("Gemini returned an empty translation.");
+          responseResult = {
+            ...result,
+            translation: { language: parsedBody.data.language, text: translated },
+          };
+        } catch {
+          responseResult = { ...result, translationError: true };
+        }
+      }
       await recordUsage({
         latencyMs: Date.now() - startedAt,
         status: "ok",
-        grounded: result.grounded,
+        grounded: responseResult.grounded,
       });
-      return Response.json(result);
+      return Response.json(responseResult);
     } catch (error: unknown) {
       await recordUsage({ latencyMs: Date.now() - startedAt, status: "error", grounded: null });
       console.error("Grounded answer request failed.", error);
@@ -100,5 +117,6 @@ export const POST = createPostHandler({
   classifyIntent: (question) =>
     classifyQuestionIntent(question, { llmClassify: classifyWithGemini }),
   minScore: DEFAULT_MIN_SCORE,
+  translate: translateWithGemini,
   logUsage: logUsageToSupabase,
 });

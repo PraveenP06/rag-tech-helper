@@ -126,6 +126,29 @@ describe("ChatUI", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("sends the selected language and renders the translation", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        grounded: true,
+        answer: "Press the green button.",
+        translation: { language: "es", text: "Pulsa el botón verde." },
+        sources: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+    await user.selectOptions(screen.getByLabelText("Response language"), "es");
+    await ask(user, "How do I answer a call?");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "How do I answer a call?", language: "es" }),
+    });
+    expect(await screen.findByText("Pulsa el botón verde.")).toBeInTheDocument();
+  });
+
   it("renders multiple sources, each linked and labeled, for a grounded answer", async () => {
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValueOnce(

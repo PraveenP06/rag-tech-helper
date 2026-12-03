@@ -1,9 +1,29 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
 import { saveInstruction, removeInstruction, useSavedInstructions } from "./saved-instructions";
+import { isLanguageCode, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, type LanguageCode } from "@/lib/rag/languages";
+
+const LANGUAGE_STORAGE_KEY = "chat-language";
+const LANGUAGE_CHANGE_EVENT = "chat-language-change";
+
+function subscribeToLanguage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(LANGUAGE_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(LANGUAGE_CHANGE_EVENT, onChange);
+  };
+}
+
+function getStoredLanguage(): LanguageCode {
+  const value = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  return isLanguageCode(value) ? value : "en";
+}
+
+const getServerLanguage = (): LanguageCode => "en";
 
 type Role = "user" | "assistant";
 type MessageStatus = "done" | "pending" | "error";
@@ -16,6 +36,8 @@ type Message = {
   sources?: readonly AnswerSource[];
   /** The question this answer responds to; only set on assistant messages, used to save it. */
   question?: string;
+  translation?: AnswerQuestionResult["translation"];
+  translationError?: boolean;
 };
 
 function createId(): string {
@@ -23,13 +45,13 @@ function createId(): string {
 }
 
 /** Calls the existing /api/chat endpoint built in src/app/api/chat/route.ts. */
-async function askBackend(question: string): Promise<AnswerQuestionResult> {
+async function askBackend(question: string, language: LanguageCode): Promise<AnswerQuestionResult> {
   let response: Response;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify(language === "en" ? { question } : { question, language }),
     });
   } catch {
     throw new Error("Could not reach the server. Please check your connection and try again.");
@@ -122,6 +144,19 @@ function MessageBubble({ message }: { message: Message }) {
       <div className={`${bubbleBaseClass} ${toneClass} ${isPending ? "animate-pulse" : ""}`}>
         <span className="sr-only">{srPrefix}</span>
         {message.text}
+        {!isPending && !isError && message.translation && (
+          <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/15">
+            <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
+              {LANGUAGE_NAMES.get(message.translation.language as LanguageCode) ?? message.translation.language}
+            </p>
+            <p>{message.translation.text}</p>
+          </div>
+        )}
+        {!isPending && !isError && message.translationError && (
+          <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+            Translation was unavailable, so the English answer is shown.
+          </p>
+        )}
         {!isPending && !isError && message.sources && message.sources.length > 0 && (
           <SourceList sources={message.sources} />
         )}
@@ -149,6 +184,7 @@ export function ChatUI() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  const language = useSyncExternalStore(subscribeToLanguage, getStoredLanguage, getServerLanguage);
   const inputId = useId();
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -179,12 +215,19 @@ export function ChatUI() {
     setDraft("");
     setPending(true);
 
-    askBackend(text)
+    askBackend(text, language)
       .then((result) => {
         setMessages((current) =>
           current.map((message) =>
             message.id === pendingId
-              ? { ...message, text: result.answer, status: "done", sources: result.sources }
+              ? {
+                  ...message,
+                  text: result.answer,
+                  status: "done",
+                  sources: result.sources,
+                  translation: result.translation,
+                  translationError: result.translationError,
+                }
               : message,
           ),
         );
@@ -218,6 +261,24 @@ export function ChatUI() {
         onSubmit={onSubmit}
         className="flex items-end gap-3 border-t border-black/10 bg-white px-4 py-4 dark:border-white/15 dark:bg-black sm:px-8"
       >
+        <label htmlFor="chat-language" className="sr-only">Response language</label>
+        <select
+          id="chat-language"
+          aria-label="Response language"
+          value={language}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (isLanguageCode(next)) {
+              window.localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
+              window.dispatchEvent(new Event(LANGUAGE_CHANGE_EVENT));
+            }
+          }}
+          className="min-h-12 max-w-40 rounded-full border border-black/10 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100"
+        >
+          {SUPPORTED_LANGUAGES.map(([code, name]) => (
+            <option key={code} value={code}>{name}</option>
+          ))}
+        </select>
         <label htmlFor={inputId} className="sr-only">
           Type your question
         </label>
