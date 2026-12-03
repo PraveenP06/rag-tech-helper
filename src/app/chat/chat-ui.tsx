@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
 
+import { splitAnswerLines } from "./answer-lines";
+
 type Role = "user" | "assistant";
 type MessageStatus = "done" | "pending" | "error";
 
@@ -89,7 +91,11 @@ function MessageBubble({ message }: { message: Message }) {
     <li className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`${bubbleBaseClass} ${toneClass} ${isPending ? "animate-pulse" : ""}`}>
         <span className="sr-only">{srPrefix}</span>
-        {message.text}
+        {splitAnswerLines(message.text).map((line, index) => (
+          <span key={index} className={`block ${/^\d{1,2}[.)]\s/.test(line) ? "mt-2" : index > 0 ? "mt-3" : ""}`}>
+            {line}
+          </span>
+        ))}
         {!isPending && !isError && message.sources && message.sources.length > 0 && (
           <SourceList sources={message.sources} />
         )}

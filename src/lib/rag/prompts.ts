@@ -7,7 +7,7 @@ const CLOSING =
   "If the context does not answer the question, say you are not sure.";
 
 const STYLES: Record<Intent, string> = {
-  howto: "Give short numbered steps.",
+  howto: "Give short numbered steps, with each step on its own line.",
   factual: "Start with a short, direct answer, then add only the detail that helps.",
   explanation: "Give a short plain explanation in a few sentences, with no steps.",
   creative:

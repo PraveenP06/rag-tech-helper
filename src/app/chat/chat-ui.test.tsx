@@ -188,3 +188,19 @@ describe("ChatUI", () => {
     expect(screen.getByRole("list").children).toHaveLength(4);
   });
 });
+
+describe("ChatUI numbered answers", () => {
+  it("shows each numbered step on its own line", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { grounded: true, answer: "1. Open Settings. 2. Tap Display.", sources: [] }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+
+    await ask(user, "How do I make text bigger?");
+
+    expect(await screen.findByText("1. Open Settings.")).toBeInTheDocument();
+    expect(screen.getByText("2. Tap Display.")).toBeInTheDocument();
+  });
+});

@@ -3,9 +3,9 @@ import { INTENTS } from "./intent";
 import { PROMPTS } from "./prompts";
 
 describe("PROMPTS", () => {
-  it("keeps the howto prompt identical to the original system prompt", () => {
+  it("keeps the howto prompt one step per line", () => {
     expect(PROMPTS.howto).toBe(
-      "Answer only from the provided context. Use simple plain language for older adults. Give short numbered steps. If the context does not answer the question, say you are not sure.",
+      "Answer only from the provided context. Use simple plain language for older adults. Give short numbered steps, with each step on its own line. If the context does not answer the question, say you are not sure.",
     );
   });
 
