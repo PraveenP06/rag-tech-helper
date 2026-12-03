@@ -11,6 +11,7 @@ vi.mock("ai", () => ({ generateText: googleMocks.generateText }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: googleMocks.createGoogle }));
 
 import { classifyWithGemini, converseWithGemini, generateWithGemini } from "./gemini-generator";
+import { translateWithGemini } from "./gemini-generator";
 import { MEDICAL_REFUSAL_MESSAGE } from "./answer";
 
 describe("generateWithGemini", () => {
@@ -217,5 +218,29 @@ describe("classifyWithGemini", () => {
     googleMocks.generateText.mockRejectedValue(Object.assign(new Error("unauthorized"), { status: 401 }));
 
     await expect(classifyWithGemini("q")).rejects.toThrow("unauthorized");
+  });
+});
+
+describe("translateWithGemini", () => {
+  beforeEach(() => {
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+    googleMocks.generateText.mockReset();
+    googleMocks.model.mockReset();
+    googleMocks.createGoogle.mockReset();
+    googleMocks.model.mockReturnValue(googleMocks.modelValue);
+    googleMocks.createGoogle.mockReturnValue(googleMocks.model);
+  });
+
+  it("translates only the final answer into the requested language", async () => {
+    googleMocks.generateText.mockResolvedValue({ text: "Pulsa el botón verde." });
+
+    await expect(translateWithGemini("Press the green button.", "es")).resolves.toBe(
+      "Pulsa el botón verde.",
+    );
+    expect(googleMocks.generateText).toHaveBeenCalledWith(expect.objectContaining({
+      system: expect.stringMatching(/translate/i),
+      prompt: expect.stringContaining("Target language: Spanish (es)"),
+    }));
   });
 });
