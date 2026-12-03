@@ -24,6 +24,10 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 Content gets into the knowledge base in two ways. Both feed the same pipeline: **clean the text → split it into section-aware chunks → upsert to Pinecone, which embeds the text itself → record the document in Supabase**. The chat endpoint (`POST /api/chat`) searches the same index. Content that was already ingested (same text, ignoring whitespace) is detected by hash and skipped.
 
+### Chat response languages
+
+The chat page includes a language selector backed by the current Gemini-supported language registry. English responses keep the existing behavior; for another selected language, Gemini translates the final answer while the original answer and source citations remain available. Translation reuses the existing Gemini key and does not add a separate translation service or environment variable. If translation fails, the English answer is shown.
+
 | Method | Endpoint | Accepts |
 | --- | --- | --- |
 | Direct upload | `POST /api/ingest/text` | JSON `{ "title", "content" }`, or multipart `file` (`.md`, `.markdown`, `.txt`, ≤ 1 MB) with an optional `title` |

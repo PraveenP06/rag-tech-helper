@@ -28,6 +28,11 @@ export type AnswerSource = {
   readonly sourceUrl: string;
 };
 
+export type AnswerTranslation = {
+  readonly language: string;
+  readonly text: string;
+};
+
 export type GeneratedAnswer = {
   readonly system: string;
   readonly context: string;
@@ -48,6 +53,8 @@ export type AnswerQuestionResult = {
   readonly answer: string;
   readonly sources: readonly AnswerSource[];
   readonly intent?: Intent;
+  readonly translation?: AnswerTranslation;
+  readonly translationError?: boolean;
 };
 
 /**

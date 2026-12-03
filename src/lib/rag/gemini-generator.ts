@@ -3,6 +3,7 @@ import { generateText } from "ai";
 
 import { MEDICAL_REFUSAL_MESSAGE, type GeneratedAnswer } from "./answer";
 import { isIntent, type Intent } from "./intent";
+import { LANGUAGE_NAMES, type LanguageCode } from "./languages";
 
 export type GeminiGenerator = (prompt: GeneratedAnswer) => Promise<string>;
 
@@ -21,6 +22,9 @@ export class GeminiBusyError extends Error {
     this.name = "GeminiBusyError";
   }
 }
+
+const translationSystemPrompt =
+  "You translate Tech Helper responses for older adults. Translate the supplied answer faithfully into the requested language. Preserve numbered steps, line breaks, punctuation, and meaning. Do not add explanations, facts, warnings, or commentary. Return only the translation.";
 
 const classifierSystemPrompt =
   "Classify the user's question about technology into exactly one intent. Labels: howto (steps to do or fix something), factual (a specific fact or short answer), explanation (why or how something works), creative (wants a friendly, simple or playful explanation, an analogy, or 'explain it like I'm five'). Reply with exactly one label and nothing else.";
@@ -107,6 +111,15 @@ const generateTextWithGemini = async (system: string, prompt: string): Promise<s
 
 export const generateWithGemini: GeminiGenerator = async ({ system, context, question }) =>
   generateTextWithGemini(system, `Context:\n${context}\n\nQuestion:\n${question}`);
+
+export const translateWithGemini = async (text: string, language: LanguageCode): Promise<string> => {
+  const languageName = LANGUAGE_NAMES.get(language);
+  if (!languageName) throw new Error(`Unsupported translation language: ${language}`);
+  return (await generateTextWithGemini(
+    translationSystemPrompt,
+    `Target language: ${languageName} (${language})\n\nAnswer to translate:\n${text}`,
+  )).trim();
+};
 
 export const converseWithGemini = async (message: string): Promise<string | undefined> => {
   const text = (await generateTextWithGemini(conversationSystemPrompt, message)).trim();

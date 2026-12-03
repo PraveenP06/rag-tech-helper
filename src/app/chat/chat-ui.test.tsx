@@ -27,6 +27,14 @@ describe("ChatUI", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
+  it("starts each new chat in English", () => {
+    window.localStorage.setItem("chat-language", "es");
+
+    render(<ChatUI />);
+
+    expect(screen.getByLabelText("Response language")).toHaveValue("en");
+  });
+
   it("disables Send until there is non-whitespace text", async () => {
     const user = userEvent.setup();
     render(<ChatUI />);
@@ -124,6 +132,29 @@ describe("ChatUI", () => {
     const link = screen.getByRole("link", { name: "Calling guide" });
     expect(link).toHaveAttribute("href", "https://example.com/calling");
     expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("sends the selected language and renders the translation", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        grounded: true,
+        answer: "Press the green button.",
+        translation: { language: "es", text: "Pulsa el botón verde." },
+        sources: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+    await user.selectOptions(screen.getByLabelText("Response language"), "es");
+    await ask(user, "How do I answer a call?");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "How do I answer a call?", language: "es" }),
+    });
+    expect(await screen.findByText("Pulsa el botón verde.")).toBeInTheDocument();
   });
 
   it("renders multiple sources, each linked and labeled, for a grounded answer", async () => {

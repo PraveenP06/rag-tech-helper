@@ -88,6 +88,39 @@ describe("POST /api/chat", () => {
     await expect(response.json()).resolves.toMatchObject({ answer: "You’re welcome!" });
     expect(converse).toHaveBeenCalledWith("thanks!");
   });
+
+  it("translates a non-English response while preserving the original answer", async () => {
+    const translate = vi.fn(async () => "Pulsa el botón verde.");
+    const handler = createPostHandler({
+      retrieve: vi.fn(async () => [{
+        id: "doc-1#0",
+        score: 0.9,
+        text: "Press the green button.",
+        documentId: "doc-1",
+        title: "Calling guide",
+        sourceUrl: "/documents/doc-1",
+      }]),
+      generate: vi.fn(async () => "Press the green button."),
+      translate,
+      minScore: 0.5,
+    });
+
+    const response = await handler(requestFor({ question: "How do I answer?", language: "es" }));
+
+    await expect(response.json()).resolves.toMatchObject({
+      answer: "Press the green button.",
+      translation: { language: "es", text: "Pulsa el botón verde." },
+    });
+    expect(translate).toHaveBeenCalledWith("Press the green button.", "es");
+  });
+
+  it("rejects an unsupported language", async () => {
+    const handler = createPostHandler({ retrieve: vi.fn(), generate: vi.fn(), minScore: 0.5 });
+
+    const response = await handler(requestFor({ question: "How do I call?", language: " Klingon " }));
+
+    expect(response.status).toBe(400);
+  });
 });
 
 describe("POST /api/chat usage logging", () => {
