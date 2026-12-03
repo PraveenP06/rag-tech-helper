@@ -109,6 +109,15 @@ curl -X POST 'http://localhost:3000/api/ingest/text?preview=1' \
 - Cleaning doesn't detect near-duplicates across documents, redact personal data or re-process documents that were ingested before cleaning existed.
 - **Adding a method:** write a `src/lib/ingest/sources/<name>.ts` that returns a `RawDocument`, plus a route that passes it to `ingestDocument`.
 
+## Intent-based prompts
+
+Chat picks its system prompt from the question's intent: `howto`, `factual`, `explanation` or `creative`.
+
+- **Editing behavior:** the `PROMPTS` registry in `src/lib/rag/prompts.ts` holds one prompt per intent. Edit them there, and keep the grounding rule in every prompt.
+- **Classification:** rules run first. They are confident when the top score is at least 2 and leads the runner-up by at least 1. Only otherwise is Gemini asked to classify.
+- **Fallback:** if the classifier fails for any reason, the intent falls back to `howto`.
+- **Response:** grounded `/api/chat` responses include an `intent` field.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
