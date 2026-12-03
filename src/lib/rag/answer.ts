@@ -1,3 +1,6 @@
+import { DEFAULT_INTENT, type Intent } from "./intent";
+import { PROMPTS } from "./prompts";
+
 export const NOT_SURE_MESSAGE =
   "I’m not sure based on the guides I have. Please ask someone you trust for help.";
 
@@ -36,6 +39,7 @@ export type AnswerQuestionDependencies = {
   readonly retrieve: (question: string) => Promise<readonly RetrievedChunk[]>;
   readonly generate: (prompt: GeneratedAnswer) => Promise<string>;
   readonly converse?: (message: string) => Promise<string | undefined>;
+  readonly classifyIntent?: (question: string) => Promise<Intent>;
   readonly minScore: number;
 };
 
@@ -43,10 +47,8 @@ export type AnswerQuestionResult = {
   readonly grounded: boolean;
   readonly answer: string;
   readonly sources: readonly AnswerSource[];
+  readonly intent?: Intent;
 };
-
-const systemPrompt =
-  "Answer only from the provided context. Use simple plain language for older adults. Give short numbered steps. If the context does not answer the question, say you are not sure.";
 
 /**
  * Lowest Pinecone score a chunk needs to be used as context. Calibrated on the live knowledge
@@ -208,6 +210,7 @@ export const answerQuestion = async ({
   retrieve,
   generate,
   converse,
+  classifyIntent,
   minScore,
 }: AnswerQuestionDependencies): Promise<AnswerQuestionResult> => {
   if (isGreetingOrHelpRequest(question)) {
@@ -244,11 +247,18 @@ export const answerQuestion = async ({
     (chunk) => chunk.score >= bestKeptScore * RELATIVE_SCORE_FLOOR,
   );
 
+  let intent: Intent = DEFAULT_INTENT;
+  try {
+    intent = (await classifyIntent?.(question)) ?? DEFAULT_INTENT;
+  } catch {
+    intent = DEFAULT_INTENT;
+  }
+
   const answer = await generate({
-    system: systemPrompt,
+    system: PROMPTS[intent],
     context: relevantChunks.map((chunk) => chunk.text).join("\n\n"),
     question,
   });
 
-  return { grounded: true, answer, sources: toSources(relevantChunks) };
+  return { grounded: true, answer, sources: toSources(relevantChunks), intent };
 };
