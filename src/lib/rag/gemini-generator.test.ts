@@ -194,6 +194,7 @@ describe("classifyWithGemini", () => {
     for (const label of ["howto", "factual", "explanation", "creative"]) {
       expect(call.system).toContain(label);
     }
+    expect(call.system).toContain("analogy");
     expect(call.prompt).toBe("Why is my phone slow?");
   });
 

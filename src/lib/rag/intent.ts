@@ -70,6 +70,8 @@ export const classifyByRules = (question: string): RuleClassification => {
   };
 };
 
+export const LLM_CLASSIFY_TIMEOUT_MS = 3000;
+
 export type ClassifyIntentDependencies = {
   readonly llmClassify?: (question: string) => Promise<Intent | undefined>;
 };
@@ -85,10 +87,23 @@ export const classifyIntent = async (
   if (!deps.llmClassify) {
     return DEFAULT_INTENT;
   }
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const label = await deps.llmClassify(question);
+    const llmPromise = deps.llmClassify(question);
+    // A rejection after the timeout wins the race must not surface as unhandled.
+    llmPromise.catch(() => {});
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("Intent classifier timed out.")),
+        LLM_CLASSIFY_TIMEOUT_MS,
+      );
+    });
+    const label = await Promise.race([llmPromise, timeout]);
     return isIntent(label) ? label : DEFAULT_INTENT;
   } catch {
+    console.warn("Intent classifier failed; falling back to howto.");
     return DEFAULT_INTENT;
+  } finally {
+    clearTimeout(timer);
   }
 };

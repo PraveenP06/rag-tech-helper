@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
-import { classifyByRules, classifyIntent, isIntent, type Intent } from "./intent";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  classifyByRules,
+  classifyIntent,
+  isIntent,
+  LLM_CLASSIFY_TIMEOUT_MS,
+  type Intent,
+} from "./intent";
 
 describe("classifyByRules", () => {
   it.each<[string, Intent]>([
@@ -70,19 +76,71 @@ describe("classifyIntent", () => {
     expect(llmClassify).toHaveBeenCalledWith(unsure);
   });
 
-  it("falls back to howto when the LLM returns nothing", async () => {
-    const llmClassify = vi.fn().mockResolvedValue(undefined);
-    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+  const silenceWarn = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it("falls back to howto when the LLM rejects", async () => {
+  it("falls back to howto when the LLM returns nothing", async () => {
+    const warn = silenceWarn();
+    const llmClassify = vi.fn().mockResolvedValue(undefined);
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+    expect(llmClassify).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("falls back to howto and warns without the question when the LLM rejects", async () => {
+    const warn = silenceWarn();
     const llmClassify = vi.fn().mockRejectedValue(new Error("boom"));
     await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+    expect(llmClassify).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(unsure);
   });
 
   it("falls back to howto when the LLM returns an unknown label", async () => {
+    const warn = silenceWarn();
     const llmClassify = vi.fn().mockResolvedValue("nonsense" as never);
     await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+    expect(llmClassify).toHaveBeenCalledOnce();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("falls back to howto and warns when the LLM never answers in time", async () => {
+    vi.useFakeTimers();
+    const warn = silenceWarn();
+    const llmClassify = vi.fn().mockReturnValue(new Promise(() => {}));
+    const result = classifyIntent(unsure, { llmClassify });
+    await vi.advanceTimersByTimeAsync(LLM_CLASSIFY_TIMEOUT_MS);
+    await expect(result).resolves.toBe("howto");
+    expect(llmClassify).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(unsure);
+  });
+
+  it("does not surface a late rejection after the timeout", async () => {
+    vi.useFakeTimers();
+    silenceWarn();
+    let rejectLate: (error: Error) => void = () => {};
+    const llmClassify = vi.fn().mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectLate = reject;
+      }),
+    );
+    const result = classifyIntent(unsure, { llmClassify });
+    await vi.advanceTimersByTimeAsync(LLM_CLASSIFY_TIMEOUT_MS);
+    await expect(result).resolves.toBe("howto");
+    rejectLate(new Error("late"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("lets a fast LLM answer win and leaves no pending timers", async () => {
+    vi.useFakeTimers();
+    const llmClassify = vi.fn().mockResolvedValue("creative");
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("creative");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("falls back to howto when no LLM classifier is supplied", async () => {

@@ -15,7 +15,7 @@ const conversationSystemPrompt =
   "You are Tech Helper, a friendly assistant that helps older adults with phones, tablets and computers. If the user's message is about health, a medical condition, symptoms, medication, or dosing, reply with exactly MEDICAL. If the user message is small talk, thanks, goodbye, a feeling, who are you, or what can you do, reply in at most two short, warm, plain-language sentences and invite them to ask a tech question. Never give technical instructions, device steps, or medical advice in this mode. If the message is a request for help with a device, app, account or any task, reply with exactly NOT_CONVERSATION.";
 
 const classifierSystemPrompt =
-  "Classify the user's question about technology into exactly one intent. Labels: howto (steps to do or fix something), factual (a specific fact or short answer), explanation (why or how something works), creative (write, draft or brainstorm something). Reply with exactly one label and nothing else.";
+  "Classify the user's question about technology into exactly one intent. Labels: howto (steps to do or fix something), factual (a specific fact or short answer), explanation (why or how something works), creative (wants a friendly, simple or playful explanation, an analogy, or 'explain it like I'm five'). Reply with exactly one label and nothing else.";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
