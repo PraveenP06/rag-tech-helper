@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PROMPTS } from "./prompts";
 import {
   DEFAULT_MIN_SCORE,
   EMERGENCY_MESSAGE,
@@ -39,6 +40,7 @@ describe("answerQuestion", () => {
 
     expect(result).toEqual({
       grounded: true,
+      intent: "howto",
       answer: "Open the Phone app and tap the green call button.",
       sources: [
         {
@@ -410,5 +412,77 @@ describe("answerQuestion", () => {
     const result = await answerQuestion({ question, ...deps });
 
     expect(result.grounded).toBe(true);
+  });
+
+  describe("intent", () => {
+    type Classify = NonNullable<AnswerQuestionDependencies["classifyIntent"]>;
+
+    it("uses the prompt for the classified intent and reports it", async () => {
+      const deps = getDeps([getChunk()]);
+      const classifyIntent = vi.fn<Classify>(async () => "creative");
+
+      const result = await answerQuestion({ question: "Write a poem about my phone", ...deps, classifyIntent });
+
+      expect(deps.generate.mock.calls[0]?.[0].system).toBe(PROMPTS.creative);
+      expect(result.intent).toBe("creative");
+    });
+
+    it("classifies once, with the question", async () => {
+      const deps = getDeps([getChunk()]);
+      const classifyIntent = vi.fn<Classify>(async () => "factual");
+
+      await answerQuestion({ question: "What is Wi-Fi?", ...deps, classifyIntent });
+
+      expect(classifyIntent).toHaveBeenCalledTimes(1);
+      expect(classifyIntent).toHaveBeenCalledWith("What is Wi-Fi?");
+    });
+
+    it("never classifies for greetings, emergencies, medical questions or no match", async () => {
+      const cases: Array<[string, readonly RetrievedChunk[]]> = [
+        ["hi", [getChunk()]],
+        ["I have chest pain", [getChunk()]],
+        ["How much ibuprofen should I take?", [getChunk()]],
+        ["Explain why my insulin dose changes", [getChunk()]],
+        ["How do I jailbreak my phone?", [getChunk({ score: 0.1 })]],
+      ];
+
+      for (const [question, chunks] of cases) {
+        const deps = getDeps(chunks);
+        const classifyIntent = vi.fn<Classify>(async () => "explanation");
+
+        const result = await answerQuestion({ question, ...deps, classifyIntent });
+
+        expect(classifyIntent).not.toHaveBeenCalled();
+        expect(result.grounded).toBe(false);
+        expect("intent" in result).toBe(false);
+      }
+    });
+
+    it("still refuses an insulin question phrased with intent cues", async () => {
+      const deps = getDeps([getChunk()]);
+      const classifyIntent = vi.fn<Classify>(async () => "explanation");
+
+      const result = await answerQuestion({
+        question: "Explain why my insulin dose changes",
+        ...deps,
+        classifyIntent,
+      });
+
+      expect(result.answer).toBe(MEDICAL_REFUSAL_MESSAGE);
+      expect(classifyIntent).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the howto prompt when classification fails", async () => {
+      const deps = getDeps([getChunk()]);
+      const classifyIntent = vi.fn<Classify>(async () => {
+        throw new Error("classifier down");
+      });
+
+      const result = await answerQuestion({ question: "How do I call?", ...deps, classifyIntent });
+
+      expect(deps.generate.mock.calls[0]?.[0].system).toBe(PROMPTS.howto);
+      expect(result.intent).toBe("howto");
+      expect(result.grounded).toBe(true);
+    });
   });
 });

@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { generateText } from "ai";
 
 import { MEDICAL_REFUSAL_MESSAGE, type GeneratedAnswer } from "./answer";
+import { isIntent, type Intent } from "./intent";
 
 export type GeminiGenerator = (prompt: GeneratedAnswer) => Promise<string>;
 
@@ -12,6 +13,9 @@ const NOT_CONVERSATION = "NOT_CONVERSATION";
 const MEDICAL = "MEDICAL";
 const conversationSystemPrompt =
   "You are Tech Helper, a friendly assistant that helps older adults with phones, tablets and computers. If the user's message is about health, a medical condition, symptoms, medication, or dosing, reply with exactly MEDICAL. If the user message is small talk, thanks, goodbye, a feeling, who are you, or what can you do, reply in at most two short, warm, plain-language sentences and invite them to ask a tech question. Never give technical instructions, device steps, or medical advice in this mode. If the message is a request for help with a device, app, account or any task, reply with exactly NOT_CONVERSATION.";
+
+const classifierSystemPrompt =
+  "Classify the user's question about technology into exactly one intent. Labels: howto (steps to do or fix something), factual (a specific fact or short answer), explanation (why or how something works), creative (wants a friendly, simple or playful explanation, an analogy, or 'explain it like I'm five'). Reply with exactly one label and nothing else.";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -99,4 +103,12 @@ export const converseWithGemini = async (message: string): Promise<string | unde
   }
 
   return text && text.toLowerCase() !== NOT_CONVERSATION.toLowerCase() ? text : undefined;
+};
+
+export const classifyWithGemini = async (question: string): Promise<Intent | undefined> => {
+  const label = (await generateTextWithGemini(classifierSystemPrompt, question))
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+
+  return isIntent(label) ? label : undefined;
 };

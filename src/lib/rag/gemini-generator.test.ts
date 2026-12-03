@@ -10,7 +10,7 @@ const googleMocks = vi.hoisted(() => ({
 vi.mock("ai", () => ({ generateText: googleMocks.generateText }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: googleMocks.createGoogle }));
 
-import { converseWithGemini, generateWithGemini } from "./gemini-generator";
+import { classifyWithGemini, converseWithGemini, generateWithGemini } from "./gemini-generator";
 import { MEDICAL_REFUSAL_MESSAGE } from "./answer";
 
 describe("generateWithGemini", () => {
@@ -171,5 +171,51 @@ describe("converseWithGemini", () => {
 
     expect(googleMocks.model).toHaveBeenNthCalledWith(1, "gemini-3.1-flash-lite");
     expect(googleMocks.model).toHaveBeenNthCalledWith(2, "gemini-3.6-flash");
+  });
+});
+
+describe("classifyWithGemini", () => {
+  beforeEach(() => {
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+    googleMocks.generateText.mockReset();
+    googleMocks.model.mockReset();
+    googleMocks.createGoogle.mockReset();
+    googleMocks.model.mockReturnValue(googleMocks.modelValue);
+    googleMocks.createGoogle.mockReturnValue(googleMocks.model);
+  });
+
+  it("returns the label and names all four intents in the system prompt", async () => {
+    googleMocks.generateText.mockResolvedValue({ text: "explanation" });
+
+    await expect(classifyWithGemini("Why is my phone slow?")).resolves.toBe("explanation");
+
+    const call = googleMocks.generateText.mock.calls[0][0] as { system: string; prompt: string };
+    for (const label of ["howto", "factual", "explanation", "creative"]) {
+      expect(call.system).toContain(label);
+    }
+    expect(call.system).toContain("analogy");
+    expect(call.prompt).toBe("Why is my phone slow?");
+  });
+
+  it.each([
+    ["Explanation.", "explanation"],
+    [" FACTUAL \n", "factual"],
+  ])("normalizes the reply %j", async (text, expected) => {
+    googleMocks.generateText.mockResolvedValue({ text });
+
+    await expect(classifyWithGemini("q")).resolves.toBe(expected);
+  });
+
+  it.each(["I think it's factual, maybe", ""])("returns undefined for %j", async (text) => {
+    googleMocks.generateText.mockResolvedValue({ text });
+
+    await expect(classifyWithGemini("q")).resolves.toBeUndefined();
+  });
+
+  it("propagates non-transient errors", async () => {
+    googleMocks.generateText.mockRejectedValue(Object.assign(new Error("unauthorized"), { status: 401 }));
+
+    await expect(classifyWithGemini("q")).rejects.toThrow("unauthorized");
   });
 });
