@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { UsageLogInput, UsageLogger } from "../../../lib/admin/usage-logger";
+import { GeminiBusyError } from "../../../lib/rag/gemini-generator";
 import { createPostHandler } from "./route";
 
 const requestFor = (body: unknown): Request =>
@@ -41,6 +42,34 @@ describe("POST /api/chat", () => {
       error: "Unable to answer your question right now.",
     });
     expect(errorSpy).toHaveBeenCalledOnce();
+    errorSpy.mockRestore();
+  });
+
+  it("asks the user to try again shortly when the AI model is busy", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const handler = createPostHandler({
+      retrieve: vi.fn(async () => [
+        {
+          id: "doc-1#0",
+          score: 0.9,
+          text: "Open the Clock app.",
+          documentId: "doc-1",
+          title: "Set an alarm",
+          sourceUrl: "https://example.com/alarm",
+        },
+      ]),
+      generate: vi.fn(async () => {
+        throw new GeminiBusyError();
+      }),
+      minScore: 0.5,
+    });
+
+    const response = await handler(requestFor({ question: "How do I set an alarm?" }));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "I’m getting a lot of questions right now. Please wait a minute and try again.",
+    });
     errorSpy.mockRestore();
   });
 

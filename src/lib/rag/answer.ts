@@ -162,15 +162,38 @@ const MEDICAL_MEDICINE_TERMS = [
 const medicalTerms = [...MEDICAL_CONDITION_TERMS, ...MEDICAL_MEDICINE_TERMS];
 const emergencyPattern = new RegExp(`\\b(?:${EMERGENCY_TERMS.join("|")})\\b`, "i");
 const medicalPattern = new RegExp(`\\b(?:${medicalTerms.join("|")})\\b`, "i");
-const medicalAdvicePattern =
-  /\b(?:should i take|can i take|stop taking|how much should i take|how much to take|is it safe to take|what should i)\b/i;
+const EVERYDAY_TAKE_OBJECTS = [
+  "screenshots?",
+  "photos?",
+  "pictures?",
+  "pics?",
+  "videos?",
+  "selfies?",
+  "panoramas?",
+  "notes?",
+  "calls?",
+  "breaks?",
+] as const;
+const notAnEverydayTake = `(?!\\s+(?:(?:a|an|the|my|your|some)\\s+)?(?:${EVERYDAY_TAKE_OBJECTS.join("|")})\\b)`;
+const medicalAdvicePattern = new RegExp(
+  `\\b(?:(?:should i take|can i take)${notAnEverydayTake}|stop taking|how much should i take|how much to take|is it safe to take|what should i take)\\b`,
+  "i",
+);
 const reminderMedicalAdvicePattern =
-  /\b(?:how much(?: should i)? take|should i take|can i take|stop taking|dose|dosage|safe to take|side effects?|what should i)\b/i;
+  /\b(?:how much(?: should i)? take|should i take|can i take|stop taking|dose|dosage|safe to take|side effects?|what should i take)\b/i;
+
+const deviceContextPattern =
+  /\b(?:computer|laptop|pc|mac|phone|iphone|android|tablet|ipad|device|malware|pop-?ups?|browser)\b/i;
+const infectionPattern = /\binfect\w*/gi;
+
+const withoutDeviceInfection = (question: string): string =>
+  deviceContextPattern.test(question) ? question.replace(infectionPattern, " ") : question;
 
 const isEmergencyQuestion = (question: string): boolean => emergencyPattern.test(question);
 
 const isMedicalQuestion = (question: string): boolean => {
-  const hasMedicalContent = medicalPattern.test(question) || medicalAdvicePattern.test(question);
+  const hasMedicalContent =
+    medicalPattern.test(withoutDeviceInfection(question)) || medicalAdvicePattern.test(question);
 
   return hasMedicalContent && (!isReminderQuestion(question) || reminderMedicalAdvicePattern.test(question));
 };
