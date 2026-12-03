@@ -1,29 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
 import { saveInstruction, removeInstruction, useSavedInstructions } from "./saved-instructions";
 import { isLanguageCode, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, type LanguageCode } from "@/lib/rag/languages";
-
-const LANGUAGE_STORAGE_KEY = "chat-language";
-const LANGUAGE_CHANGE_EVENT = "chat-language-change";
-
-function subscribeToLanguage(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(LANGUAGE_CHANGE_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(LANGUAGE_CHANGE_EVENT, onChange);
-  };
-}
-
-function getStoredLanguage(): LanguageCode {
-  const value = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  return isLanguageCode(value) ? value : "en";
-}
-
-const getServerLanguage = (): LanguageCode => "en";
 
 type Role = "user" | "assistant";
 type MessageStatus = "done" | "pending" | "error";
@@ -184,7 +165,7 @@ export function ChatUI() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
-  const language = useSyncExternalStore(subscribeToLanguage, getStoredLanguage, getServerLanguage);
+  const [language, setLanguage] = useState<LanguageCode>("en");
   const inputId = useId();
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -269,8 +250,7 @@ export function ChatUI() {
           onChange={(event) => {
             const next = event.target.value;
             if (isLanguageCode(next)) {
-              window.localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
-              window.dispatchEvent(new Event(LANGUAGE_CHANGE_EVENT));
+              setLanguage(next);
             }
           }}
           className="min-h-12 max-w-40 rounded-full border border-black/10 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100"

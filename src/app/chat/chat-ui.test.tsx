@@ -27,6 +27,14 @@ describe("ChatUI", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
+  it("starts each new chat in English", () => {
+    window.localStorage.setItem("chat-language", "es");
+
+    render(<ChatUI />);
+
+    expect(screen.getByLabelText("Response language")).toHaveValue("en");
+  });
+
   it("disables Send until there is non-whitespace text", async () => {
     const user = userEvent.setup();
     render(<ChatUI />);
