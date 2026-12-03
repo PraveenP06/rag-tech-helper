@@ -23,6 +23,7 @@ const CUES: Record<Intent, readonly Cue[]> = {
     [/\bhow to\b/, STRONG],
     [/\bshow me how\b/, STRONG],
     [/\bsteps?\b/, STRONG],
+    // Weight 1 can never be confident on its own (needs a score >= 2).
     [/\b(?:turn on|turn off|set up|make|change|enable|disable|connect|install|open|find)\b/, WEAK],
   ],
   factual: [
@@ -67,4 +68,27 @@ export const classifyByRules = (question: string): RuleClassification => {
     intent: top.intent,
     confident: top.score >= 2 && top.score - runnerUp.score >= 1,
   };
+};
+
+export type ClassifyIntentDependencies = {
+  readonly llmClassify?: (question: string) => Promise<Intent | undefined>;
+};
+
+export const classifyIntent = async (
+  question: string,
+  deps: ClassifyIntentDependencies = {},
+): Promise<Intent> => {
+  const byRules = classifyByRules(question);
+  if (byRules.confident) {
+    return byRules.intent;
+  }
+  if (!deps.llmClassify) {
+    return DEFAULT_INTENT;
+  }
+  try {
+    const label = await deps.llmClassify(question);
+    return isIntent(label) ? label : DEFAULT_INTENT;
+  } catch {
+    return DEFAULT_INTENT;
+  }
 };

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { classifyByRules, isIntent, type Intent } from "./intent";
+import { describe, expect, it, vi } from "vitest";
+import { classifyByRules, classifyIntent, isIntent, type Intent } from "./intent";
 
 describe("classifyByRules", () => {
   it.each<[string, Intent]>([
@@ -20,12 +20,19 @@ describe("classifyByRules", () => {
     "Tell me about my tablet",
     "Why do I need to know how to update?",
   ])("is not confident for %j", (question) => {
-    expect(classifyByRules(question).confident).toBe(false);
+    expect(classifyByRules(question)).toEqual({
+      intent: "howto",
+      confident: false,
+    });
   });
 
-  it.each(["", "   ", "a ".repeat(2500)])(
-    "falls back to howto without throwing for degenerate input (length %#)",
-    (question) => {
+  it.each([
+    [0, ""],
+    [3, "   "],
+    [5000, "a ".repeat(2500)],
+  ])(
+    "falls back to howto without throwing for degenerate input (input length %s)",
+    (_length, question) => {
       expect(classifyByRules(question)).toEqual({
         intent: "howto",
         confident: false,
@@ -40,5 +47,45 @@ describe("isIntent", () => {
     expect(isIntent("Howto")).toBe(false);
     expect(isIntent("")).toBe(false);
     expect(isIntent(undefined)).toBe(false);
+  });
+});
+
+describe("classifyIntent", () => {
+  const unsure = "Tell me about my tablet";
+
+  it("skips the LLM when rules are confident", async () => {
+    const llmClassify = vi.fn();
+    await expect(
+      classifyIntent("How do I make the text bigger?", { llmClassify }),
+    ).resolves.toBe("howto");
+    expect(llmClassify).not.toHaveBeenCalled();
+  });
+
+  it("uses the LLM label when rules are unsure", async () => {
+    const llmClassify = vi.fn().mockResolvedValue("explanation");
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe(
+      "explanation",
+    );
+    expect(llmClassify).toHaveBeenCalledTimes(1);
+    expect(llmClassify).toHaveBeenCalledWith(unsure);
+  });
+
+  it("falls back to howto when the LLM returns nothing", async () => {
+    const llmClassify = vi.fn().mockResolvedValue(undefined);
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+  });
+
+  it("falls back to howto when the LLM rejects", async () => {
+    const llmClassify = vi.fn().mockRejectedValue(new Error("boom"));
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+  });
+
+  it("falls back to howto when the LLM returns an unknown label", async () => {
+    const llmClassify = vi.fn().mockResolvedValue("nonsense" as never);
+    await expect(classifyIntent(unsure, { llmClassify })).resolves.toBe("howto");
+  });
+
+  it("falls back to howto when no LLM classifier is supplied", async () => {
+    await expect(classifyIntent(unsure)).resolves.toBe("howto");
   });
 });
