@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
+import { saveInstruction, removeInstruction, useSavedInstructions } from "./saved-instructions";
 
 type Role = "user" | "assistant";
 type MessageStatus = "done" | "pending" | "error";
@@ -13,6 +14,8 @@ type Message = {
   text: string;
   status: MessageStatus;
   sources?: readonly AnswerSource[];
+  /** The question this answer responds to; only set on assistant messages, used to save it. */
+  question?: string;
 };
 
 function createId(): string {
@@ -66,6 +69,35 @@ function SourceList({ sources }: { sources: readonly AnswerSource[] }) {
   );
 }
 
+function SaveButton({ message }: { message: Message }) {
+  const saved = useSavedInstructions();
+  const isSaved = saved.some((item) => item.id === message.id);
+
+  const onClick = () => {
+    if (isSaved) {
+      removeInstruction(message.id);
+      return;
+    }
+    saveInstruction({
+      id: message.id,
+      question: message.question ?? "",
+      answer: message.text,
+      sources: message.sources ?? [],
+      savedAt: new Date().toISOString(),
+    });
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mt-3 text-sm font-medium text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400"
+    >
+      {isSaved ? "✓ Saved" : "Save these steps"}
+    </button>
+  );
+}
+
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
   const isPending = message.status === "pending";
@@ -93,6 +125,7 @@ function MessageBubble({ message }: { message: Message }) {
         {!isPending && !isError && message.sources && message.sources.length > 0 && (
           <SourceList sources={message.sources} />
         )}
+        {!isUser && !isPending && !isError && <SaveButton message={message} />}
       </div>
     </li>
   );
@@ -134,7 +167,13 @@ export function ChatUI() {
 
     const userMessage: Message = { id: createId(), role: "user", text, status: "done" };
     const pendingId = createId();
-    const pendingMessage: Message = { id: pendingId, role: "assistant", text: "Thinking…", status: "pending" };
+    const pendingMessage: Message = {
+      id: pendingId,
+      role: "assistant",
+      text: "Thinking…",
+      status: "pending",
+      question: text,
+    };
 
     setMessages((current) => [...current, userMessage, pendingMessage]);
     setDraft("");
