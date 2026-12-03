@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { generateText } from "ai";
 
 import { MEDICAL_REFUSAL_MESSAGE, type GeneratedAnswer } from "./answer";
+import { isIntent, type Intent } from "./intent";
 
 export type GeminiGenerator = (prompt: GeneratedAnswer) => Promise<string>;
 
@@ -20,6 +21,9 @@ export class GeminiBusyError extends Error {
     this.name = "GeminiBusyError";
   }
 }
+
+const classifierSystemPrompt =
+  "Classify the user's question about technology into exactly one intent. Labels: howto (steps to do or fix something), factual (a specific fact or short answer), explanation (why or how something works), creative (wants a friendly, simple or playful explanation, an analogy, or 'explain it like I'm five'). Reply with exactly one label and nothing else.";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -112,4 +116,12 @@ export const converseWithGemini = async (message: string): Promise<string | unde
   }
 
   return text && text.toLowerCase() !== NOT_CONVERSATION.toLowerCase() ? text : undefined;
+};
+
+export const classifyWithGemini = async (question: string): Promise<Intent | undefined> => {
+  const label = (await generateTextWithGemini(classifierSystemPrompt, question))
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+
+  return isIntent(label) ? label : undefined;
 };

@@ -160,3 +160,30 @@ describe("POST /api/chat usage logging", () => {
     await expect(response.json()).resolves.toMatchObject({ grounded: true });
   });
 });
+
+describe("POST /api/chat intent", () => {
+  it("passes the classifier through and returns the intent on grounded answers", async () => {
+    const classifyIntent = vi.fn(async () => "factual" as const);
+    const handler = createPostHandler({
+      retrieve: vi.fn(async () => [
+        {
+          id: "doc-1#0",
+          score: 0.9,
+          text: "Press the green button to answer a call.",
+          documentId: "doc-1",
+          title: "Calling guide",
+          sourceUrl: "https://example.com/calling",
+        },
+      ]),
+      generate: vi.fn(async () => "Press the green button."),
+      classifyIntent,
+      minScore: 0.5,
+    });
+
+    const response = await handler(requestFor({ question: "What is the answer button?" }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ grounded: true, intent: "factual" });
+    expect(classifyIntent).toHaveBeenCalledWith("What is the answer button?");
+  });
+});

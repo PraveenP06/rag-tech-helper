@@ -29,11 +29,13 @@ Content gets into the knowledge base in two ways. Both feed the same pipeline: *
 | Direct upload | `POST /api/ingest/text` | JSON `{ "title", "content" }`, or multipart `file` (`.md`, `.markdown`, `.txt`, ≤ 1 MB) with an optional `title` |
 | Web page scraping | `POST /api/ingest/url` | JSON `{ "url" }` for a single public `http(s)` page (HTML, plain text or markdown, ≤ 2 MB) |
 
+To update an existing source instead of adding a new dataset entry, include its Supabase document id as `documentId` in either request. The existing document id and citation links are preserved while its stored text and Pinecone chunks are replaced. The id is shown after a successful ingest and can also be found at `/documents/<id>`.
+
 There's also a developer page at [`/ingest`](http://localhost:3000/ingest) with a form for each method.
 
 ### Admin knowledge base controls
 
-The [`/admin`](http://localhost:3000/admin) page includes controls to clear the chatbot's Pinecone namespace or reload it from the source documents and text retained in Supabase. Both actions require the same `INGEST_API_KEY` entered on the page. Clear keeps source documents but resets their status and chunk count; reload rebuilds the index from those saved sources. Reload starts by clearing the namespace, so a partial failure can leave some sources unindexed; the page reports which documents failed so they can be corrected and reloaded again.
+The [`/admin`](http://localhost:3000/admin) page includes usage logs and controls to clear the chatbot's Pinecone namespace or reload it from the source documents and text retained in Supabase. Enter the `INGEST_API_KEY` on the page to load usage logs or use either knowledge-base action; the key is kept in this browser tab only. The usage API requires this key too. Clear keeps source documents but resets their status and chunk count; reload rebuilds the index from those saved sources. Reload starts by clearing the namespace, so a partial failure can leave some sources unindexed; the page reports which documents failed so they can be corrected and reloaded again.
 
 Both endpoints require `Authorization: Bearer <INGEST_API_KEY>`. The `/ingest` page has a field for the key and keeps it in session storage. If `INGEST_API_KEY` isn't set on the server, the endpoints return `503` instead of accepting requests without a key.
 
@@ -106,6 +108,15 @@ curl -X POST 'http://localhost:3000/api/ingest/text?preview=1' \
 - PDF and DOCX aren't supported yet.
 - Cleaning doesn't detect near-duplicates across documents, redact personal data or re-process documents that were ingested before cleaning existed.
 - **Adding a method:** write a `src/lib/ingest/sources/<name>.ts` that returns a `RawDocument`, plus a route that passes it to `ingestDocument`.
+
+## Intent-based prompts
+
+Chat picks its system prompt from the question's intent: `howto`, `factual`, `explanation` or `creative`.
+
+- **Editing behavior:** the `PROMPTS` registry in `src/lib/rag/prompts.ts` holds one prompt per intent. Edit them there, and keep the grounding rule in every prompt.
+- **Classification:** rules run first. They are confident when the top score is at least 2 and leads the runner-up by at least 1. Only otherwise is Gemini asked to classify.
+- **Fallback:** if the classifier errors, takes longer than 3 seconds, or returns an unknown label, the intent falls back to `howto`.
+- **Response:** grounded `/api/chat` responses include an `intent` field.
 
 ## Learn More
 

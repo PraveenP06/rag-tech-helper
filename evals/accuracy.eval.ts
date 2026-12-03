@@ -7,11 +7,15 @@ import { goldenSet } from "@/lib/eval/golden-set";
 import { buildPdfReport } from "@/lib/eval/report";
 import { runGoldenSet, type CaseRun } from "@/lib/eval/run";
 import { summarize } from "@/lib/eval/score";
-import { answerQuestion } from "@/lib/rag/answer";
-import { converseWithGemini, generateWithGemini } from "@/lib/rag/gemini-generator";
+import { answerQuestion, DEFAULT_MIN_SCORE } from "@/lib/rag/answer";
+import {
+  classifyWithGemini,
+  converseWithGemini,
+  generateWithGemini,
+} from "@/lib/rag/gemini-generator";
+import { classifyIntent } from "@/lib/rag/intent";
 import { retrieveFromPinecone } from "@/lib/rag/pinecone-retriever";
 
-const CHAT_ROUTE_MIN_SCORE = 0.5;
 const DEFAULT_PASS_THRESHOLD = 0.8;
 const DEFAULT_PAUSE_BETWEEN_QUESTIONS_MS = 5000;
 const OUTPUT_DIRECTORY = path.resolve(process.cwd(), "eval-results");
@@ -69,7 +73,8 @@ describe("chatbot accuracy against the golden set", () => {
           retrieve: retrieveFromPinecone,
           generate: generateWithGemini,
           converse: converseWithGemini,
-          minScore: CHAT_ROUTE_MIN_SCORE,
+          classifyIntent: (question) => classifyIntent(question, { llmClassify: classifyWithGemini }),
+          minScore: DEFAULT_MIN_SCORE,
         }),
     });
 

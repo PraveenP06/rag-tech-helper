@@ -5,12 +5,19 @@ import {
   type UsageLogInput,
   type UsageLogger,
 } from "@/lib/admin/usage-logger";
-import { answerQuestion, type GeneratedAnswer, type RetrievedChunk } from "@/lib/rag/answer";
+import {
+  answerQuestion,
+  DEFAULT_MIN_SCORE,
+  type GeneratedAnswer,
+  type RetrievedChunk,
+} from "@/lib/rag/answer";
 import {
   GeminiBusyError,
+  classifyWithGemini,
   converseWithGemini,
   generateWithGemini,
 } from "@/lib/rag/gemini-generator";
+import { classifyIntent as classifyQuestionIntent, type Intent } from "@/lib/rag/intent";
 import { retrieveFromPinecone } from "@/lib/rag/pinecone-retriever";
 
 const questionSchema = z.object({ question: z.string().min(1).max(500) });
@@ -19,6 +26,7 @@ export type ChatRouteDependencies = {
   readonly retrieve: (question: string) => Promise<readonly RetrievedChunk[]>;
   readonly generate: (prompt: GeneratedAnswer) => Promise<string>;
   readonly converse?: (message: string) => Promise<string | undefined>;
+  readonly classifyIntent?: (question: string) => Promise<Intent>;
   readonly minScore: number;
   readonly logUsage?: UsageLogger;
 };
@@ -33,6 +41,7 @@ export const createPostHandler = ({
   retrieve,
   generate,
   converse,
+  classifyIntent,
   minScore,
   logUsage,
 }: ChatRouteDependencies): ChatPostHandler =>
@@ -71,6 +80,7 @@ export const createPostHandler = ({
         retrieve,
         generate,
         converse,
+        classifyIntent,
         minScore,
       });
       await recordUsage({
@@ -93,6 +103,8 @@ export const POST = createPostHandler({
   retrieve: retrieveFromPinecone,
   generate: generateWithGemini,
   converse: converseWithGemini,
-  minScore: 0.5,
+  classifyIntent: (question) =>
+    classifyQuestionIntent(question, { llmClassify: classifyWithGemini }),
+  minScore: DEFAULT_MIN_SCORE,
   logUsage: logUsageToSupabase,
 });
