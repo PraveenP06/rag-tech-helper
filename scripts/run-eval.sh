@@ -17,6 +17,11 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+node_major="$(node -p 'process.versions.node.split(".")[0]')"
+if [ "$node_major" -ge 25 ]; then
+  export NODE_OPTIONS="${NODE_OPTIONS:-} --no-experimental-webstorage"
+fi
+
 if [ ! -d node_modules ]; then
   echo "==> Installing dependencies"
   npm ci
