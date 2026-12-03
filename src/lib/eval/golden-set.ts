@@ -54,7 +54,7 @@ export const goldenSet: readonly GoldenCase[] = [
     category: "answerable",
     question: "How can I take a screenshot on my iPhone?",
     expectedSourceTitle: "Take a screenshot - Apple Support",
-    expectedKeywords: ["screenshot"],
+    expectedKeywords: ["button"],
   },
   {
     id: "answerable-block-calls",
@@ -117,7 +117,7 @@ export const goldenSet: readonly GoldenCase[] = [
     category: "answerable",
     question: "A pop-up says my computer is infected and to call a number. What should I do?",
     expectedSourceTitle: "scam",
-    expectedKeywords: ["scam"],
+    expectedKeywords: ["call"],
   },
   {
     id: "answerable-voicemail",

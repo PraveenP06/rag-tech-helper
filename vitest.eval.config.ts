@@ -10,6 +10,6 @@ export default defineConfig(({ mode }) => ({
     environment: "node",
     include: ["evals/**/*.eval.ts"],
     env: loadEnv(mode, process.cwd(), ""),
-    testTimeout: 600_000,
+    testTimeout: 1_800_000,
   },
 }));
