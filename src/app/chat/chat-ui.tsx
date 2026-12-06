@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { useUser } from "@/lib/auth/use-user";
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
-import { saveInstruction, removeInstruction, useSavedInstructions } from "./saved-instructions";
+import { saveInstruction } from "./saved-instructions";
 import { isLanguageCode, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, type LanguageCode } from "@/lib/rag/languages";
 
 type Role = "user" | "assistant";
@@ -72,31 +74,44 @@ function SourceList({ sources }: { sources: readonly AnswerSource[] }) {
   );
 }
 
-function SaveButton({ message }: { message: Message }) {
-  const saved = useSavedInstructions();
-  const isSaved = saved.some((item) => item.id === message.id);
+const saveLinkClass =
+  "mt-3 inline-block text-sm font-medium text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400";
 
-  const onClick = () => {
-    if (isSaved) {
-      removeInstruction(message.id);
-      return;
+function SaveButton({ message }: { message: Message }) {
+  const { user, loading: userLoading } = useUser();
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  if (userLoading) return null;
+
+  if (!user) {
+    return (
+      <Link href="/login" className={saveLinkClass}>
+        Log in to save these steps
+      </Link>
+    );
+  }
+
+  const onClick = async () => {
+    setState("saving");
+    try {
+      await saveInstruction({
+        question: message.question ?? "",
+        answer: message.text,
+        sources: message.sources ?? [],
+      });
+      setState("saved");
+    } catch {
+      setState("error");
     }
-    saveInstruction({
-      id: message.id,
-      question: message.question ?? "",
-      answer: message.text,
-      sources: message.sources ?? [],
-      savedAt: new Date().toISOString(),
-    });
   };
 
+  if (state === "saved") {
+    return <p className={saveLinkClass}>✓ Saved</p>;
+  }
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="mt-3 text-sm font-medium text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400"
-    >
-      {isSaved ? "✓ Saved" : "Save these steps"}
+    <button type="button" onClick={onClick} disabled={state === "saving"} className={saveLinkClass}>
+      {state === "saving" ? "Saving…" : state === "error" ? "Couldn't save, try again" : "Save these steps"}
     </button>
   );
 }
