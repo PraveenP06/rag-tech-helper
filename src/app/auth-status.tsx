@@ -22,9 +22,11 @@ export function AuthStatus() {
     );
   }
 
+  const username = typeof user.user_metadata.username === "string" ? user.user_metadata.username : user.email;
+
   return (
     <div className="flex items-center gap-3 text-sm">
-      <span className="text-zinc-600 dark:text-zinc-400">{user.email}</span>
+      <span className="text-zinc-600 dark:text-zinc-400">{username}</span>
       <button type="button" onClick={() => getBrowserSupabase().auth.signOut()} className={linkClass}>
         Log out
       </button>
