@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 
+import { usernameToEmail } from "@/lib/auth/username";
 import { getBrowserSupabase } from "@/lib/supabase/browser-client";
 
 type Mode = "login" | "signup";
@@ -12,35 +13,50 @@ const inputClass =
 
 export function LoginForm() {
   const router = useRouter();
-  const emailId = useId();
+  const usernameId = useId();
   const passwordId = useId();
   const [mode, setMode] = useState<Mode>("login");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setPending(true);
     setMessage(null);
 
-    const supabase = getBrowserSupabase();
-    const { data, error } =
-      mode === "login"
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password });
+    if (mode === "signup") {
+      let response: Response;
+      try {
+        response = await fetch("/api/signup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+      } catch {
+        setPending(false);
+        setMessage("Could not reach the server. Please try again.");
+        return;
+      }
+
+      const responseBody = await response.json().catch(() => null);
+      if (!response.ok) {
+        setPending(false);
+        setMessage(responseBody?.error ?? "Unable to create that account.");
+        return;
+      }
+    }
+
+    const { error } = await getBrowserSupabase().auth.signInWithPassword({
+      email: usernameToEmail(username),
+      password,
+    });
 
     setPending(false);
 
     if (error) {
-      setMessage({ kind: "error", text: error.message });
-      return;
-    }
-
-    // Signing up with email confirmation turned on returns a user but no session yet.
-    if (mode === "signup" && !data.session) {
-      setMessage({ kind: "info", text: "Check your email to confirm your account, then log in." });
+      setMessage(mode === "login" ? "Username or password is incorrect." : error.message);
       return;
     }
 
@@ -50,16 +66,19 @@ export function LoginForm() {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <label htmlFor={emailId} className="text-base font-medium text-zinc-700 dark:text-zinc-300">
-          Email
+        <label htmlFor={usernameId} className="text-base font-medium text-zinc-700 dark:text-zinc-300">
+          Username
         </label>
         <input
-          id={emailId}
-          type="email"
+          id={usernameId}
+          type="text"
           required
-          autoComplete="email"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          minLength={3}
+          maxLength={32}
+          pattern="[a-zA-Z0-9_-]+"
+          autoComplete="username"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
           className={inputClass}
         />
       </div>
@@ -81,15 +100,8 @@ export function LoginForm() {
       </div>
 
       {message && (
-        <p
-          role={message.kind === "error" ? "alert" : "status"}
-          className={
-            message.kind === "error"
-              ? "text-base text-red-700 dark:text-red-400"
-              : "text-base text-zinc-600 dark:text-zinc-400"
-          }
-        >
-          {message.text}
+        <p role="alert" className="text-base text-red-700 dark:text-red-400">
+          {message}
         </p>
       )}
 
