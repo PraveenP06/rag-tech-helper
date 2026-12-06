@@ -1,71 +1,99 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
+import { useUser } from "@/lib/auth/use-user";
 import type { AnswerSource } from "@/lib/rag/answer";
+import { getBrowserSupabase } from "@/lib/supabase/browser-client";
 
 export type SavedInstruction = {
   readonly id: string;
   readonly question: string;
   readonly answer: string;
   readonly sources: readonly AnswerSource[];
-  readonly savedAt: string;
+  readonly createdAt: string;
 };
 
-const STORAGE_KEY = "saved-instructions";
-const SAVED_EVENT = "saved-instructions-change";
+const TABLE = "saved_instructions";
 
-// useSyncExternalStore requires a stable snapshot reference when nothing changed,
-// so the parsed list is cached and only re-parsed when the raw storage value changes.
-let cachedRaw: string | null = null;
-let cachedParsed: readonly SavedInstruction[] = [];
+type Row = {
+  id: string;
+  question: string;
+  answer: string;
+  sources: AnswerSource[];
+  created_at: string;
+};
 
-function readAll(): readonly SavedInstruction[] {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return cachedParsed;
-  }
-  if (raw === cachedRaw) return cachedParsed;
+const fromRow = (row: Row): SavedInstruction => ({
+  id: row.id,
+  question: row.question,
+  answer: row.answer,
+  sources: row.sources,
+  createdAt: row.created_at,
+});
 
-  cachedRaw = raw;
-  try {
-    const parsed = raw ? JSON.parse(raw) : [];
-    cachedParsed = Array.isArray(parsed) ? parsed : [];
-  } catch {
-    cachedParsed = [];
-  }
-  return cachedParsed;
+/** Saves one answer for the signed-in user. `user_id` is filled in by the table's default (auth.uid()). */
+export async function saveInstruction(entry: {
+  question: string;
+  answer: string;
+  sources: readonly AnswerSource[];
+}): Promise<void> {
+  const { error } = await getBrowserSupabase().from(TABLE).insert({
+    question: entry.question,
+    answer: entry.answer,
+    sources: entry.sources,
+  });
+  if (error) throw new Error(error.message);
 }
 
-function writeAll(entries: readonly SavedInstruction[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-  window.dispatchEvent(new Event(SAVED_EVENT));
+export async function removeInstruction(id: string): Promise<void> {
+  const { error } = await getBrowserSupabase().from(TABLE).delete().eq("id", id);
+  if (error) throw new Error(error.message);
 }
 
-function subscribe(onChange: () => void) {
-  window.addEventListener(SAVED_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(SAVED_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
+export type SavedInstructionsState = {
+  readonly items: readonly SavedInstruction[];
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly reload: () => void;
+};
 
-/** The user's saved answers, kept in localStorage so they survive a reload with no account needed. */
-const EMPTY: readonly SavedInstruction[] = [];
+/** The signed-in user's saved answers. Row Level Security scopes the query to their own rows. */
+export function useSavedInstructions(): SavedInstructionsState {
+  const { user, loading: userLoading } = useUser();
+  const [state, setState] = useState<{ items: readonly SavedInstruction[]; loading: boolean; error: string | null }>({
+    items: [],
+    loading: true,
+    error: null,
+  });
 
-export function useSavedInstructions(): readonly SavedInstruction[] {
-  return useSyncExternalStore(subscribe, readAll, () => EMPTY);
-}
+  const [reloadToken, setReloadToken] = useState(0);
+  const reload = () => setReloadToken((token) => token + 1);
 
-export function saveInstruction(entry: SavedInstruction) {
-  const current = readAll();
-  if (current.some((item) => item.id === entry.id)) return;
-  writeAll([entry, ...current]);
-}
+  useEffect(() => {
+    if (userLoading || !user) return;
 
-export function removeInstruction(id: string) {
-  writeAll(readAll().filter((item) => item.id !== id));
+    let active = true;
+    getBrowserSupabase()
+      .from(TABLE)
+      .select("id, question, answer, sources, created_at")
+      .order("created_at", { ascending: false })
+      .then((result: { data: Row[] | null; error: { message: string } | null }) => {
+        if (!active) return;
+        if (result.error) {
+          setState({ items: [], loading: false, error: result.error.message });
+          return;
+        }
+        setState({ items: (result.data ?? []).map(fromRow), loading: false, error: null });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user, userLoading, reloadToken]);
+
+  if (userLoading) return { items: [], loading: true, error: null, reload };
+  if (!user) return { items: [], loading: false, error: null, reload };
+
+  return { ...state, reload };
 }

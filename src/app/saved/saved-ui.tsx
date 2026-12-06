@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+
+import { useUser } from "@/lib/auth/use-user";
 import { removeInstruction, useSavedInstructions } from "../chat/saved-instructions";
 
 function EmptyState() {
@@ -11,16 +14,35 @@ function EmptyState() {
   );
 }
 
-export function SavedInstructionsUI() {
-  const saved = useSavedInstructions();
+function SignedOutState() {
+  return (
+    <p className="text-lg text-zinc-600 dark:text-zinc-400">
+      <Link href="/login" className="underline underline-offset-2">
+        Log in
+      </Link>{" "}
+      to see the steps you&apos;ve saved.
+    </p>
+  );
+}
 
-  if (saved.length === 0) {
-    return <EmptyState />;
-  }
+export function SavedInstructionsUI() {
+  const { user, loading: userLoading } = useUser();
+  const { items, loading, error, reload } = useSavedInstructions();
+
+  if (userLoading) return null;
+  if (!user) return <SignedOutState />;
+  if (loading) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (error) return <p className="text-base text-red-700 dark:text-red-400">{error}</p>;
+  if (items.length === 0) return <EmptyState />;
+
+  const onRemove = async (id: string) => {
+    await removeInstruction(id);
+    reload();
+  };
 
   return (
     <ul className="flex flex-col gap-6">
-      {saved.map((item) => (
+      {items.map((item) => (
         <li
           key={item.id}
           className="flex flex-col gap-2 rounded-2xl border border-black/10 p-5 dark:border-white/15"
@@ -29,7 +51,7 @@ export function SavedInstructionsUI() {
             <h2 className="text-lg font-semibold text-black dark:text-zinc-50">{item.question}</h2>
             <button
               type="button"
-              onClick={() => removeInstruction(item.id)}
+              onClick={() => onRemove(item.id)}
               className="shrink-0 text-sm font-medium text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400"
             >
               Remove
@@ -53,7 +75,7 @@ export function SavedInstructionsUI() {
             </ul>
           )}
           <p className="text-xs text-zinc-500 dark:text-zinc-500">
-            Saved {new Date(item.savedAt).toLocaleDateString("en", { dateStyle: "medium" })}
+            Saved {new Date(item.createdAt).toLocaleDateString("en", { dateStyle: "medium" })}
           </p>
         </li>
       ))}
