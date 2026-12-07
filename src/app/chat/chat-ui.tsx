@@ -120,6 +120,9 @@ function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
   const isPending = message.status === "pending";
   const isError = message.status === "error";
+  const hasDistinctTranslation = Boolean(
+    message.translation && message.translation.text.trim() !== message.text.trim(),
+  );
 
   const srPrefix = isUser
     ? "You said: "
@@ -140,7 +143,7 @@ function MessageBubble({ message }: { message: Message }) {
       <div className={`${bubbleBaseClass} ${toneClass} ${isPending ? "animate-pulse" : ""}`}>
         <span className="sr-only">{srPrefix}</span>
         {message.text}
-        {!isPending && !isError && message.translation && (
+        {!isPending && !isError && message.translation && hasDistinctTranslation && (
           <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/15">
             <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
               {LANGUAGE_NAMES.get(message.translation.language as LanguageCode) ?? message.translation.language}
