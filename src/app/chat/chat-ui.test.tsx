@@ -220,3 +220,42 @@ describe("ChatUI", () => {
     expect(screen.getByRole("list").children).toHaveLength(4);
   });
 });
+
+describe("ChatUI numbered answers", () => {
+  it("shows each numbered step on its own line", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { grounded: true, answer: "1. Open Settings. 2. Tap Display.", sources: [] }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+
+    await ask(user, "How do I make text bigger?");
+
+    expect(await screen.findByText("1. Open Settings.")).toBeInTheDocument();
+    expect(screen.getByText("2. Tap Display.")).toBeInTheDocument();
+  });
+});
+
+describe("ChatUI numbered answers with translation", () => {
+  it("shows each step on its own line in both the original and the translation", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        grounded: true,
+        answer: "1. Open Settings. 2. Tap Display.",
+        translation: { language: "es", text: "1. Abre Ajustes. 2. Toca Pantalla." },
+        sources: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+
+    await user.selectOptions(screen.getByLabelText("Response language"), "es");
+    await ask(user, "How do I make text bigger?");
+
+    expect(await screen.findByText("2. Tap Display.")).toBeInTheDocument();
+    expect(screen.getByText("1. Abre Ajustes.")).toBeInTheDocument();
+    expect(screen.getByText("2. Toca Pantalla.")).toBeInTheDocument();
+  });
+});

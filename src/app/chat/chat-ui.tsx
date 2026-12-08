@@ -7,6 +7,7 @@ import { useUser } from "@/lib/auth/use-user";
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
 import { saveInstruction } from "./saved-instructions";
 import { isLanguageCode, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, type LanguageCode } from "@/lib/rag/languages";
+import { splitAnswerLines } from "./answer-lines";
 
 type Role = "user" | "assistant";
 type MessageStatus = "done" | "pending" | "error";
@@ -116,6 +117,14 @@ function SaveButton({ message }: { message: Message }) {
   );
 }
 
+function AnswerText({ text }: { text: string }) {
+  return splitAnswerLines(text).map((line, index) => (
+    <span key={index} className={`block ${/^\d{1,2}[.)]\s/.test(line) ? "mt-2" : index > 0 ? "mt-3" : ""}`}>
+      {line}
+    </span>
+  ));
+}
+
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
   const isPending = message.status === "pending";
@@ -142,13 +151,13 @@ function MessageBubble({ message }: { message: Message }) {
     <li className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`${bubbleBaseClass} ${toneClass} ${isPending ? "animate-pulse" : ""}`}>
         <span className="sr-only">{srPrefix}</span>
-        {message.text}
+        <AnswerText text={message.text} />
         {!isPending && !isError && message.translation && hasDistinctTranslation && (
           <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/15">
             <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
               {LANGUAGE_NAMES.get(message.translation.language as LanguageCode) ?? message.translation.language}
             </p>
-            <p>{message.translation.text}</p>
+            <AnswerText text={message.translation.text} />
           </div>
         )}
         {!isPending && !isError && message.translationError && (

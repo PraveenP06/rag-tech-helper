@@ -120,6 +120,7 @@ Chat picks its system prompt from the question's intent: `howto`, `factual`, `ex
 - **Editing behavior:** the `PROMPTS` registry in `src/lib/rag/prompts.ts` holds one prompt per intent. Edit them there, and keep the grounding rule in every prompt.
 - **Classification:** rules run first. They are confident when the top score is at least 2 and leads the runner-up by at least 1. Only otherwise is Gemini asked to classify.
 - **Fallback:** if the classifier errors, takes longer than 3 seconds, or returns an unknown label, the intent falls back to `howto`.
+- **Numbered steps:** the `howto` prompt asks for each step on its own line, and the chat UI shows each numbered step on its own line even if the model runs them together.
 - **Response:** grounded `/api/chat` responses include an `intent` field.
 
 ## Learn More

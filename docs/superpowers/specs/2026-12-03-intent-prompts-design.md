@@ -31,7 +31,7 @@ Chosen by the developer in conversation: rules first, LLM fallback on low confid
 ## Design
 
 - `src/lib/rag/intent.ts` (new): `Intent` type, `classifyByRules(question)` returning `{ intent, confident }`, and `classifyIntent(question, { llmClassify })`, which uses the rules result when confident and otherwise the LLM.
-- `src/lib/rag/prompts.ts` (new): `PROMPTS: Record<Intent, string>`, the registry. `howto` is today's prompt unchanged and is the default.
+- `src/lib/rag/prompts.ts` (new): `PROMPTS: Record<Intent, string>`, the registry. `howto` is today's prompt, plus a line asking for each step on its own line, and is the default.
 - `src/lib/rag/answer.ts`: `answerQuestion` takes an optional `classifyIntent` dependency. It runs only after retrieval keeps at least one chunk, so ungrounded paths pay no classification cost. The selected prompt replaces the hardcoded `systemPrompt`. The result gains an `intent` field.
 - `src/lib/rag/gemini-generator.ts`: add `classifyWithGemini(question)`, which returns one intent label.
 - `src/app/api/chat/route.ts`: wire the classifier in. The response gains the additive `intent` field. The UI ignores it.
