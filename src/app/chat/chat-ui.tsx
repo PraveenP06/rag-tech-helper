@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
+import { useUser } from "@/lib/auth/use-user";
 import type { AnswerQuestionResult, AnswerSource } from "@/lib/rag/answer";
-
+import { saveInstruction } from "./saved-instructions";
+import { isLanguageCode, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, type LanguageCode } from "@/lib/rag/languages";
 import { splitAnswerLines } from "./answer-lines";
 
 type Role = "user" | "assistant";
@@ -15,6 +18,10 @@ type Message = {
   text: string;
   status: MessageStatus;
   sources?: readonly AnswerSource[];
+  /** The question this answer responds to; only set on assistant messages, used to save it. */
+  question?: string;
+  translation?: AnswerQuestionResult["translation"];
+  translationError?: boolean;
 };
 
 function createId(): string {
@@ -22,13 +29,13 @@ function createId(): string {
 }
 
 /** Calls the existing /api/chat endpoint built in src/app/api/chat/route.ts. */
-async function askBackend(question: string): Promise<AnswerQuestionResult> {
+async function askBackend(question: string, language: LanguageCode): Promise<AnswerQuestionResult> {
   let response: Response;
   try {
     response = await fetch("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify(language === "en" ? { question } : { question, language }),
     });
   } catch {
     throw new Error("Could not reach the server. Please check your connection and try again.");
@@ -68,10 +75,63 @@ function SourceList({ sources }: { sources: readonly AnswerSource[] }) {
   );
 }
 
+const saveLinkClass =
+  "mt-3 inline-block text-sm font-medium text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400";
+
+function SaveButton({ message }: { message: Message }) {
+  const { user, loading: userLoading } = useUser();
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  if (userLoading) return null;
+
+  if (!user) {
+    return (
+      <Link href="/login" className={saveLinkClass}>
+        Log in to save these steps
+      </Link>
+    );
+  }
+
+  const onClick = async () => {
+    setState("saving");
+    try {
+      await saveInstruction({
+        question: message.question ?? "",
+        answer: message.text,
+        sources: message.sources ?? [],
+      });
+      setState("saved");
+    } catch {
+      setState("error");
+    }
+  };
+
+  if (state === "saved") {
+    return <p className={saveLinkClass}>✓ Saved</p>;
+  }
+
+  return (
+    <button type="button" onClick={onClick} disabled={state === "saving"} className={saveLinkClass}>
+      {state === "saving" ? "Saving…" : state === "error" ? "Couldn't save, try again" : "Save these steps"}
+    </button>
+  );
+}
+
+function AnswerText({ text }: { text: string }) {
+  return splitAnswerLines(text).map((line, index) => (
+    <span key={index} className={`block ${/^\d{1,2}[.)]\s/.test(line) ? "mt-2" : index > 0 ? "mt-3" : ""}`}>
+      {line}
+    </span>
+  ));
+}
+
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === "user";
   const isPending = message.status === "pending";
   const isError = message.status === "error";
+  const hasDistinctTranslation = Boolean(
+    message.translation && message.translation.text.trim() !== message.text.trim(),
+  );
 
   const srPrefix = isUser
     ? "You said: "
@@ -91,14 +151,24 @@ function MessageBubble({ message }: { message: Message }) {
     <li className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`${bubbleBaseClass} ${toneClass} ${isPending ? "animate-pulse" : ""}`}>
         <span className="sr-only">{srPrefix}</span>
-        {splitAnswerLines(message.text).map((line, index) => (
-          <span key={index} className={`block ${/^\d{1,2}[.)]\s/.test(line) ? "mt-2" : index > 0 ? "mt-3" : ""}`}>
-            {line}
-          </span>
-        ))}
+        <AnswerText text={message.text} />
+        {!isPending && !isError && message.translation && hasDistinctTranslation && (
+          <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/15">
+            <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
+              {LANGUAGE_NAMES.get(message.translation.language as LanguageCode) ?? message.translation.language}
+            </p>
+            <AnswerText text={message.translation.text} />
+          </div>
+        )}
+        {!isPending && !isError && message.translationError && (
+          <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+            Translation was unavailable, so the English answer is shown.
+          </p>
+        )}
         {!isPending && !isError && message.sources && message.sources.length > 0 && (
           <SourceList sources={message.sources} />
         )}
+        {!isUser && !isPending && !isError && <SaveButton message={message} />}
       </div>
     </li>
   );
@@ -122,6 +192,7 @@ export function ChatUI() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  const [language, setLanguage] = useState<LanguageCode>("en");
   const inputId = useId();
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -140,18 +211,31 @@ export function ChatUI() {
 
     const userMessage: Message = { id: createId(), role: "user", text, status: "done" };
     const pendingId = createId();
-    const pendingMessage: Message = { id: pendingId, role: "assistant", text: "Thinking…", status: "pending" };
+    const pendingMessage: Message = {
+      id: pendingId,
+      role: "assistant",
+      text: "Thinking…",
+      status: "pending",
+      question: text,
+    };
 
     setMessages((current) => [...current, userMessage, pendingMessage]);
     setDraft("");
     setPending(true);
 
-    askBackend(text)
+    askBackend(text, language)
       .then((result) => {
         setMessages((current) =>
           current.map((message) =>
             message.id === pendingId
-              ? { ...message, text: result.answer, status: "done", sources: result.sources }
+              ? {
+                  ...message,
+                  text: result.answer,
+                  status: "done",
+                  sources: result.sources,
+                  translation: result.translation,
+                  translationError: result.translationError,
+                }
               : message,
           ),
         );
@@ -185,6 +269,23 @@ export function ChatUI() {
         onSubmit={onSubmit}
         className="flex items-end gap-3 border-t border-black/10 bg-white px-4 py-4 dark:border-white/15 dark:bg-black sm:px-8"
       >
+        <label htmlFor="chat-language" className="sr-only">Response language</label>
+        <select
+          id="chat-language"
+          aria-label="Response language"
+          value={language}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (isLanguageCode(next)) {
+              setLanguage(next);
+            }
+          }}
+          className="min-h-12 max-w-40 rounded-full border border-black/10 bg-white px-3 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:border-white/15 dark:bg-zinc-900 dark:text-zinc-100"
+        >
+          {SUPPORTED_LANGUAGES.map(([code, name]) => (
+            <option key={code} value={code}>{name}</option>
+          ))}
+        </select>
         <label htmlFor={inputId} className="sr-only">
           Type your question
         </label>

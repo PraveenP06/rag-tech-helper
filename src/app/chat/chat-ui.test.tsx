@@ -27,6 +27,14 @@ describe("ChatUI", () => {
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
+  it("starts each new chat in English", () => {
+    window.localStorage.setItem("chat-language", "es");
+
+    render(<ChatUI />);
+
+    expect(screen.getByLabelText("Response language")).toHaveValue("en");
+  });
+
   it("disables Send until there is non-whitespace text", async () => {
     const user = userEvent.setup();
     render(<ChatUI />);
@@ -126,6 +134,30 @@ describe("ChatUI", () => {
     expect(link).toHaveAttribute("target", "_blank");
   });
 
+  it("sends the selected language and renders the translation", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        grounded: true,
+        answer: "Press the green button.",
+        translation: { language: "es", text: "Pulsa el botón verde." },
+        sources: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+    await user.selectOptions(screen.getByLabelText("Response language"), "es");
+    await ask(user, "How do I answer a call?");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "How do I answer a call?", language: "es" }),
+    });
+    expect(await screen.findByText("Pulsa el botón verde.")).toBeInTheDocument();
+    expect(screen.getByText("Press the green button.")).toBeInTheDocument();
+  });
+
   it("renders multiple sources, each linked and labeled, for a grounded answer", async () => {
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValueOnce(
@@ -202,5 +234,28 @@ describe("ChatUI numbered answers", () => {
 
     expect(await screen.findByText("1. Open Settings.")).toBeInTheDocument();
     expect(screen.getByText("2. Tap Display.")).toBeInTheDocument();
+  });
+});
+
+describe("ChatUI numbered answers with translation", () => {
+  it("shows each step on its own line in both the original and the translation", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, {
+        grounded: true,
+        answer: "1. Open Settings. 2. Tap Display.",
+        translation: { language: "es", text: "1. Abre Ajustes. 2. Toca Pantalla." },
+        sources: [],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ChatUI />);
+
+    await user.selectOptions(screen.getByLabelText("Response language"), "es");
+    await ask(user, "How do I make text bigger?");
+
+    expect(await screen.findByText("2. Tap Display.")).toBeInTheDocument();
+    expect(screen.getByText("1. Abre Ajustes.")).toBeInTheDocument();
+    expect(screen.getByText("2. Toca Pantalla.")).toBeInTheDocument();
   });
 });

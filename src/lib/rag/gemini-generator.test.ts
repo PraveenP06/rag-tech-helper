@@ -10,8 +10,20 @@ const googleMocks = vi.hoisted(() => ({
 vi.mock("ai", () => ({ generateText: googleMocks.generateText }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: googleMocks.createGoogle }));
 
-import { classifyWithGemini, converseWithGemini, generateWithGemini } from "./gemini-generator";
+import {
+  GeminiBusyError,
+  classifyWithGemini,
+  converseWithGemini,
+  generateWithGemini,
+  translateWithGemini,
+} from "./gemini-generator";
 import { MEDICAL_REFUSAL_MESSAGE } from "./answer";
+
+const retryErrorWrapping = (statusCode: number): Error =>
+  Object.assign(new Error("Failed after 2 attempts. Last error: upstream problem"), {
+    name: "AI_RetryError",
+    lastError: Object.assign(new Error("upstream problem"), { statusCode }),
+  });
 
 describe("generateWithGemini", () => {
   beforeEach(() => {
@@ -97,14 +109,40 @@ describe("generateWithGemini", () => {
     expect(googleMocks.generateText).not.toHaveBeenCalled();
   });
 
-  it("throws a generic error when every model fails", async () => {
+  it("reports that Gemini is busy after trying every model in the fallback chain", async () => {
     googleMocks.generateText.mockRejectedValue(Object.assign(new Error("high demand"), { status: 503 }));
 
     await expect(
       generateWithGemini({ system: "system", context: "context", question: "question" }),
-    ).rejects.toThrow("Unable to generate an answer with Gemini.");
+    ).rejects.toBeInstanceOf(GeminiBusyError);
 
-    expect(googleMocks.model).toHaveBeenCalledTimes(2);
+    expect(googleMocks.model.mock.calls.map(([model]) => model)).toEqual([
+      "gemini-3.1-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+  });
+
+  it("falls back when the AI SDK wraps a 503 in its retry error", async () => {
+    googleMocks.generateText
+      .mockRejectedValueOnce(retryErrorWrapping(503))
+      .mockResolvedValueOnce({ text: "Backup answer." });
+
+    await expect(
+      generateWithGemini({ system: "system", context: "context", question: "question" }),
+    ).resolves.toBe("Backup answer.");
+
+    expect(googleMocks.model).toHaveBeenNthCalledWith(2, "gemini-3.6-flash");
+  });
+
+  it("does not fall back when the AI SDK's retry error wraps an authentication error", async () => {
+    googleMocks.generateText.mockRejectedValue(retryErrorWrapping(401));
+
+    await expect(
+      generateWithGemini({ system: "system", context: "context", question: "question" }),
+    ).rejects.not.toBeInstanceOf(GeminiBusyError);
+
+    expect(googleMocks.model).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -144,6 +182,20 @@ describe("converseWithGemini", () => {
       await expect(converseWithGemini("How do I call someone?")).resolves.toBeUndefined();
     },
   );
+
+  it("tells Gemini not to answer general-knowledge questions from its own knowledge", async () => {
+    googleMocks.generateText.mockResolvedValue({ text: "NOT_CONVERSATION" });
+
+    await converseWithGemini("Who won the 2018 soccer World Cup?");
+
+    expect(googleMocks.generateText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringMatching(
+          /(trivia|general.knowledge)[^.]*\bNOT_CONVERSATION\b|\bNOT_CONVERSATION\b[^.]*(trivia|general.knowledge)/i,
+        ),
+      }),
+    );
+  });
 
   it.each(["MEDICAL", "  medical  "])(
     "returns the medical refusal when Gemini identifies a medical message: %s",
@@ -217,5 +269,29 @@ describe("classifyWithGemini", () => {
     googleMocks.generateText.mockRejectedValue(Object.assign(new Error("unauthorized"), { status: 401 }));
 
     await expect(classifyWithGemini("q")).rejects.toThrow("unauthorized");
+  });
+});
+
+describe("translateWithGemini", () => {
+  beforeEach(() => {
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+    googleMocks.generateText.mockReset();
+    googleMocks.model.mockReset();
+    googleMocks.createGoogle.mockReset();
+    googleMocks.model.mockReturnValue(googleMocks.modelValue);
+    googleMocks.createGoogle.mockReturnValue(googleMocks.model);
+  });
+
+  it("translates only the final answer into the requested language", async () => {
+    googleMocks.generateText.mockResolvedValue({ text: "Pulsa el botón verde." });
+
+    await expect(translateWithGemini("Press the green button.", "es")).resolves.toBe(
+      "Pulsa el botón verde.",
+    );
+    expect(googleMocks.generateText).toHaveBeenCalledWith(expect.objectContaining({
+      system: expect.stringMatching(/translate/i),
+      prompt: expect.stringContaining("Target language: Spanish (es)"),
+    }));
   });
 });

@@ -24,6 +24,10 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 Content gets into the knowledge base in two ways. Both feed the same pipeline: **clean the text → split it into section-aware chunks → upsert to Pinecone, which embeds the text itself → record the document in Supabase**. The chat endpoint (`POST /api/chat`) searches the same index. Content that was already ingested (same text, ignoring whitespace) is detected by hash and skipped.
 
+### Chat response languages
+
+The chat page includes a language selector backed by the current Gemini-supported language registry. English responses keep the existing behavior; for another selected language, Gemini translates the final answer while the original answer and source citations remain available. Translation reuses the existing Gemini key and does not add a separate translation service or environment variable. If translation fails, the English answer is shown.
+
 | Method | Endpoint | Accepts |
 | --- | --- | --- |
 | Direct upload | `POST /api/ingest/text` | JSON `{ "title", "content" }`, or multipart `file` (`.md`, `.markdown`, `.txt`, ≤ 1 MB) with an optional `title` |
@@ -133,3 +137,14 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Accuracy evaluation
+
+A golden set of 35 known questions (`src/lib/eval/golden-set.ts`) checks that the chatbot answers from the knowledge base, cites the right source, refuses medical advice, points to 911/988 in emergencies, and says it is not sure about out-of-scope questions.
+
+```bash
+./scripts/run-eval.sh           # offline tests, then the live eval (needs keys in .env.local)
+./scripts/run-eval.sh offline   # offline tests only, no API keys needed
+```
+
+The live eval asks every question through the real Pinecone index and Gemini model, scores each answer, and writes `eval-results/accuracy-report.pdf` (plus `accuracy-results.json`). It takes about 3 minutes because questions are paced for Gemini's free-tier rate limit. Environment overrides: `EVAL_PASS_THRESHOLD` (default `0.8`) and `EVAL_PAUSE_MS` (default `5000`).

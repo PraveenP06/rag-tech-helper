@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { UsageLogInput, UsageLogger } from "../../../lib/admin/usage-logger";
+import { GeminiBusyError } from "../../../lib/rag/gemini-generator";
 import { createPostHandler } from "./route";
 
 const requestFor = (body: unknown): Request =>
@@ -44,6 +45,34 @@ describe("POST /api/chat", () => {
     errorSpy.mockRestore();
   });
 
+  it("asks the user to try again shortly when the AI model is busy", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const handler = createPostHandler({
+      retrieve: vi.fn(async () => [
+        {
+          id: "doc-1#0",
+          score: 0.9,
+          text: "Open the Clock app.",
+          documentId: "doc-1",
+          title: "Set an alarm",
+          sourceUrl: "https://example.com/alarm",
+        },
+      ]),
+      generate: vi.fn(async () => {
+        throw new GeminiBusyError();
+      }),
+      minScore: 0.5,
+    });
+
+    const response = await handler(requestFor({ question: "How do I set an alarm?" }));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "I’m getting a lot of questions right now. Please wait a minute and try again.",
+    });
+    errorSpy.mockRestore();
+  });
+
   it("passes the optional conversation dependency through to answering", async () => {
     const converse = vi.fn(async (): Promise<string | undefined> => "You’re welcome!");
     const handler = createPostHandler({
@@ -58,6 +87,39 @@ describe("POST /api/chat", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ answer: "You’re welcome!" });
     expect(converse).toHaveBeenCalledWith("thanks!");
+  });
+
+  it("translates a non-English response while preserving the original answer", async () => {
+    const translate = vi.fn(async () => "Pulsa el botón verde.");
+    const handler = createPostHandler({
+      retrieve: vi.fn(async () => [{
+        id: "doc-1#0",
+        score: 0.9,
+        text: "Press the green button.",
+        documentId: "doc-1",
+        title: "Calling guide",
+        sourceUrl: "/documents/doc-1",
+      }]),
+      generate: vi.fn(async () => "Press the green button."),
+      translate,
+      minScore: 0.5,
+    });
+
+    const response = await handler(requestFor({ question: "How do I answer?", language: "es" }));
+
+    await expect(response.json()).resolves.toMatchObject({
+      answer: "Press the green button.",
+      translation: { language: "es", text: "Pulsa el botón verde." },
+    });
+    expect(translate).toHaveBeenCalledWith("Press the green button.", "es");
+  });
+
+  it("rejects an unsupported language", async () => {
+    const handler = createPostHandler({ retrieve: vi.fn(), generate: vi.fn(), minScore: 0.5 });
+
+    const response = await handler(requestFor({ question: "How do I call?", language: " Klingon " }));
+
+    expect(response.status).toBe(400);
   });
 });
 

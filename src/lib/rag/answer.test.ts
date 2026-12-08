@@ -486,3 +486,36 @@ describe("answerQuestion", () => {
     });
   });
 });
+
+describe("answerQuestion medical guardrail precision", () => {
+  it.each([
+    "How can I take a screenshot on my iPhone?",
+    "Can I take a photo with my tablet camera?",
+    "Where can I take videos on my phone?",
+    "A pop-up says my computer is infected and to call a number. What should I do?",
+    "My laptop is infected with malware, what should I do?",
+    "What should I do about this strange text message?",
+  ])("still answers everyday tech questions from the guides: %s", async (question) => {
+    const deps = getDeps([getChunk()]);
+
+    const result = await answerQuestion({ question, ...deps });
+
+    expect(result.grounded).toBe(true);
+  });
+
+  it.each([
+    "Should I take ibuprofen for my headache?",
+    "Can I take aspirin with my blood pressure pills?",
+    "Should I take Lipitor every day?",
+    "Can I take Zoloft with wine?",
+    "What should I take for a cold?",
+    "I think my cut is infected, what should I do?",
+    "Is it safe to take two of these at once?",
+  ])("still refuses medical advice: %s", async (question) => {
+    const deps = getDeps([getChunk()]);
+
+    const result = await answerQuestion({ question, ...deps });
+
+    expect(result).toEqual({ grounded: false, answer: MEDICAL_REFUSAL_MESSAGE, sources: [] });
+  });
+});
