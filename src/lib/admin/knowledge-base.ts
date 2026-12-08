@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Index } from "@pinecone-database/pinecone";
 
-import { chunkText } from "@/lib/ingest/chunk";
+import { chunkDocument } from "@/lib/ingest/chunk";
 import type { ChunkDocument } from "@/lib/ingest/types";
 
 const PAGE_SIZE = 500;
@@ -49,22 +49,32 @@ async function resetAllDocuments(client: SupabaseClient) {
   );
 }
 
+/** Pinecone answers 404 when asked to delete everything from an index that holds nothing yet. */
+async function deleteAllChunks(index: Index) {
+  try {
+    await index.documents.delete({ deleteAll: true });
+  } catch (error) {
+    if (error instanceof Error && error.name === "PineconeNotFoundError") return;
+    throw error;
+  }
+}
+
 export async function clearKnowledgeBase(client: SupabaseClient, index: Index) {
   await resetAllDocuments(client);
-  await index.documents.delete({ deleteAll: true });
+  await deleteAllChunks(index);
 }
 
 export async function reloadKnowledgeBase(client: SupabaseClient, index: Index) {
   const sources = await listSources(client);
   await resetAllDocuments(client);
-  await index.documents.delete({ deleteAll: true });
+  await deleteAllChunks(index);
   let reloaded = 0;
   const failures: Array<{ title: string; error: string }> = [];
 
   for (const source of sources) {
     try {
       if (!source.content?.trim()) throw new Error("Stored source has no content to reload");
-      const chunks = chunkText(source.content);
+      const { chunks } = chunkDocument(source.content, source.title);
       const sourceUrl = source.source_type === "url" ? source.source_ref : `/documents/${source.id}`;
       const records: ChunkDocument[] = chunks.map((chunk_text, chunkIndex) => ({
         _id: `${source.id}#${chunkIndex}`,
