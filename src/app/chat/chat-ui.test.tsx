@@ -155,6 +155,7 @@ describe("ChatUI", () => {
       body: JSON.stringify({ question: "How do I answer a call?", language: "es" }),
     });
     expect(await screen.findByText("Pulsa el botón verde.")).toBeInTheDocument();
+    expect(screen.getByText("Press the green button.")).toBeInTheDocument();
   });
 
   it("renders multiple sources, each linked and labeled, for a grounded answer", async () => {
